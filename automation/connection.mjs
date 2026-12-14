@@ -100,6 +100,7 @@ try {
     if(!targets.includes(date.slice(0,7))) continue
     stage='event link'
     const url=new URL(row.url)
+    if(url.hostname==='bizlive.co.il' && url.pathname==='/event/') continue
     if(url.origin!==origin) throw Error()
     if(/^\/(Members\/[a-f0-9-]{36}\/Events\/\d+\/?|event\/?)$/i.test(url.pathname)) continue
     const [,groupId,id]=url.pathname.match(/^\/Groups\/(\d+)\/Events\/(\d+)\/?$/)
