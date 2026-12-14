@@ -1,42 +1,124 @@
-name: Monthly group attendance check
+name: Publish Limoncello monthly board
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/monthly.yml']
   schedule:
     - cron: '37 7 25-27 * *'
   workflow_dispatch:
+    inputs:
+      period:
+        description: Month to publish
+        type: choice
+        options: [next, current]
+        default: next
 concurrency:
   group: monthly-attendance
   cancel-in-progress: false
 permissions:
-  contents: read
+  contents: write
+  issues: write
 jobs:
-  calendar:
+  publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    outputs:
-      due: ${{ steps.date.outputs.due }}
+    timeout-minutes: 23
+    env:
+      TZ: Asia/Jerusalem
+      LIVE: https://limoncello-events-auto.levi-danielle.workers.dev/
     steps:
       - id: date
-        shell: bash
-        run: |
-          export TZ=Asia/Jerusalem
-          day=25
-          case $(date -d "$(date +%Y-%m)-25" +%u) in
-            5) day=27 ;;
-            6) day=26 ;;
-          esac
-          if [[ $(date +%d) == "$day" ]]; then echo due=yes >> "$GITHUB_OUTPUT"; fi
-  connection:
-    needs: calendar
-    if: github.ref == 'refs/heads/main' && (needs.calendar.outputs.due == 'yes' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: 7677f537195946c268b8a3a82c3b7d6782acb4a5
-          persist-credentials: false
-      - run: npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.56.1
-      - name: Check access
+        name: Determine publish date and month
         env:
+          TRIGGER: ${{ github.event_name }}
+          REQUESTED: ${{ inputs.period }}
+        run: |
+          current=$(date +%Y-%m)
+          period=next
+          case "$TRIGGER" in
+            push)
+              [[ "$current" == 2026-12 ]] || exit 0
+              period=current ;;
+            workflow_dispatch)
+              period="$REQUESTED" ;;
+            schedule)
+              day=25
+              case $(date -d "$current-25" +%u) in
+                5) day=27 ;;
+                6) day=26 ;;
+              esac
+              [[ $(date +%d) == "$day" ]] || exit 0 ;;
+          esac
+          target="$current"
+          if [[ "$period" != current ]]; then target=$(date -d "$current-01 +1 month" +%Y-%m); fi
+          echo "period=$period" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+      - if: steps.date.outputs.target != ''
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+      - id: eligible
+        if: steps.date.outputs.target != ''
+        env:
+          TARGET: ${{ steps.date.outputs.target }}
+        run: |
+          if grep -Fq "<!-- limoncello-month:$TARGET -->" index.html; then
+            echo "This month was already published."
+          else
+            echo go=yes >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.eligible.outputs.go == 'yes'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: e530d5490ccd3fcc651ac4d74cc343198e1a6806
+          path: collector
+          persist-credentials: false
+      - if: steps.eligible.outputs.go == 'yes'
+        working-directory: collector
+        run: npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.56.1
+      - if: steps.eligible.outputs.go == 'yes'
+        name: Collect and verify events
+        env:
+          BOARD_PERIOD: ${{ steps.date.outputs.period }}
           BIZ_EMAIL: ${{ secrets.BIZ_EMAIL }}
           BIZ_PASSWORD: ${{ secrets.BIZ_PASSWORD }}
-        run: node automation/connection.mjs 2>/dev/null
+        run: node collector/automation/connection.mjs index.html "$RUNNER_TEMP/board.html" 2>/dev/null
+      - if: steps.eligible.outputs.go == 'yes'
+        name: Publish and verify Cloudflare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ steps.date.outputs.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/board.html"
+          before=$(git rev-parse HEAD)
+          test -s "$candidate"
+          printf '\n<!-- limoncello-month:%s -->\n' "$TARGET" >> "$candidate"
+          cp "$candidate" index.html
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update Limoncello board for $TARGET" -- index.html
+          git config --local credential.helper '!gh auth git-credential'
+          git push origin HEAD:refs/heads/main
+          for attempt in {1..42}; do
+            if curl -fsS --max-time 8 -H 'Cache-Control: no-cache' "$LIVE?board=$GITHUB_RUN_ID-$attempt" -o "$RUNNER_TEMP/live.html" \
+                && cmp -s "$candidate" "$RUNNER_TEMP/live.html"; then
+              echo "LIVE verified"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Cloudflare did not serve the verified candidate. Restoring the previous board."
+          git restore --source="$before" -- index.html
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Restore previous board after verification timeout" -- index.html
+          git push origin HEAD:refs/heads/main
+          exit 1
+      - if: failure()
+        name: Open a failure notice
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title 'Limoncello board update failed' \
+            --body "@$GITHUB_REPOSITORY_OWNER The board update needs attention. Review: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
