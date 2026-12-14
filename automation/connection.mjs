@@ -57,13 +57,80 @@ try {
   const tab = page.getByText(/לאן הולכים החברים\/ות/)
   await tab.filter({visible:true}).first().click()
   console.log('Group tab accessible')
-  stage = 'participant control or empty list'
-  await page.getByRole('button',{name:/מי מהקבוצה רשומ\/ה\s*\(\d+\)/}).first().waitFor()
-  console.log('Participant control visible')
-  stage='popup'
-  await page.getByRole('button',{name:/מי מהקבוצה רשומ\/ה\s*\(\d+\)/}).first().click()
-  await page.locator('[role=dialog]:visible a[href*="/Members/"], .modal:visible a[href*="/Members/"]').first().waitFor()
-  console.log('CHECK popup visible')
+  stage = 'table'
+  const panel=page.getByRole('tabpanel',{name:/לאן הולכים/})
+  const buttons=panel.getByRole('button',{name:/מי מהקבוצה רשומ\/ה\s*\(\d+\)/})
+  await buttons.first().waitFor()
+  const profiles = root => root.locator('a[href*="/Members/"]').evaluateAll(links=>links.flatMap(a=>{
+    const match=/^\/Members\/([a-f0-9-]{36})\/?$/i.exec(a.pathname)
+    return match && a.origin===location.origin && a.innerText.trim() && a.offsetWidth ?
+      [[match[1].toLowerCase(),a.innerText.trim().replace(/\s+/g,' ')]]:[]
+  }))
+  const members=await page.context().newPage()
+  stage='roster'
+  await members.goto(origin+'/Groups/79/Members/',{waitUntil:'domcontentloaded'})
+  const countLink=members.getByRole('link',{name:/חברים\/ות\s*\(\d+\)/}).first()
+  await countLink.waitFor()
+  const expected=Number((await countLink.innerText()).match(/\((\d+)\)/)[1])
+  await members.locator('a[href^="/Members/"]:visible').first().waitFor()
+  const roster=new Map(await profiles(members))
+  if (!expected || roster.size!==expected) throw Error()
+  console.log('CHECK roster '+roster.size)
+  const table=async()=>buttons.evaluateAll(bs=>bs.map(b=>{
+    const t=b.closest('tr'), a=t.querySelector('a')
+    return {cells:[...t.cells].slice(0,3).map(c=>c.innerText.trim()),url:a.href,count:Number(b.getAttribute('aria-label').match(/\((\d+)\)/)[1])}
+  }))
+  stage='rows'
+  const rows=await table()
+  if(rows.length!==await panel.locator('tbody tr:visible').count()) throw Error()
+  const now=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date())
+  const [year,m]=now.split('-').map(Number)
+  const targets=[now.slice(0,7),new Date(Date.UTC(year,m,1)).toISOString().slice(0,7)]
+  const seen=new Set()
+  const events=[]
+  let last=''
+  for (const [i,row] of rows.entries()) {
+    stage='date'
+    const [,day,month,y,start,end]=row.cells[0].match(/(\d\d?)\/(\d\d?)\/(\d{4})\s+(\d\d:\d\d)\s*[-–]\s*(\d\d:\d\d)/)
+    const date=y+'-'+month.padStart(2,'0')+'-'+day.padStart(2,'0')
+    if (date<last) throw Error()
+    last=date
+    if(!targets.includes(date.slice(0,7))) continue
+    stage='event link'
+    const url=new URL(row.url)
+    if(url.origin!==origin) throw Error()
+    if(/^\/(Members\/[a-f0-9-]{36}\/Events\/\d+\/?|event\/?)$/i.test(url.pathname)) continue
+    const [,groupId,id]=url.pathname.match(/^\/Groups\/(\d+)\/Events\/(\d+)\/?$/)
+    if(groupId==='79') continue
+    if(seen.has(id)) throw Error()
+    seen.add(id)
+    stage='event metadata'
+    const group=row.cells[1].match(/מפגש קבוצה\s*·\s*קבוצת\s+(.+)$/)?.[1]
+    const city=row.cells[2]
+    if(!group || !city || !row.count) throw Error()
+    stage='popup'
+    const button=buttons.nth(i)
+    await button.click()
+    const dialog=page.locator('[role=dialog]:visible').filter({has:page.locator('a[href*="/Members/"]')})
+    await dialog.waitFor()
+    const people=new Map(await profiles(dialog))
+    stage='participant count'
+    if(people.size!==row.count) throw Error()
+    stage='membership'
+    for(const key of people.keys()) if(!roster.has(key)) throw Error()
+    events.push({date,start,end,groupId,group,city,online:city==='אונליין',url:row.url,count:row.count,ids:[...people.keys()],popupRead:true})
+    stage='close'
+    await page.keyboard.press('Escape')
+    if(await dialog.isVisible()) await panel.getByText(/כל המפגשים שחברי/).click()
+    await dialog.waitFor({state:'hidden',timeout:3000})
+  }
+  stage='consistency'
+  if(JSON.stringify(rows)!==JSON.stringify(await table())) throw Error()
+  for(const target of targets) {
+    const batch=events.filter(e=>e.date.startsWith(target))
+    console.log('CHECK verified '+target.replace('-',' ')+' '+batch.length+' '+batch.reduce((n,e)=>n+e.count,0))
+  }
+  if(last.slice(0,7)<=targets[1]) throw Error()
 } catch {
   console.log('Connection check stopped at: '+stage)
   process.exitCode=1
