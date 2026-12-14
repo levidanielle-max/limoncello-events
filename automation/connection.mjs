@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { plan, render } from './month.mjs'
 import { chromium } from 'playwright-core'
 const origin = 'https://www.bizmakebiz.co.il'
 const {BIZ_EMAIL:email,BIZ_PASSWORD:password} = process.env
@@ -85,9 +87,8 @@ try {
   stage='rows'
   const rows=await table()
   if(rows.length!==await panel.locator('tbody tr:visible').count()) throw Error()
-  const now=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date())
-  const [year,m]=now.split('-').map(Number)
-  const targets=[new Date(Date.UTC(year,m,1)).toISOString().slice(0,7)]
+  const {today, target:nextMonth}=plan()
+  const target = process.env.BOARD_PERIOD === 'current' ? today.slice(0,7) : nextMonth
   const seen=new Set()
   const events=[]
   let last=''
@@ -97,7 +98,7 @@ try {
     const date=y+'-'+month.padStart(2,'0')+'-'+day.padStart(2,'0')
     if (date<last) throw Error()
     last=date
-    if(!targets.includes(date.slice(0,7))) continue
+    if(date.slice(0,7)!==target || date<today) continue
     stage='event link'
     const url=new URL(row.url)
     if(url.hostname==='bizlive.co.il' && url.pathname==='/event/') continue
@@ -121,7 +122,7 @@ try {
     if(people.size!==row.count) throw Error()
     stage='membership'
     for(const key of people.keys()) if(!roster.has(key)) throw Error()
-    events.push({date,start,end,groupId,group,city,online:city==='אונליין',url:row.url,count:row.count,ids:[...people.keys()],popupRead:true})
+    events.push({date,start,end,groupId,group,city,online:city==='אונליין',url:origin+'/Groups/'+groupId+'/Events/'+id+'/',count:row.count,ids:[...people.keys()],popupRead:true})
     stage='close'
     await page.keyboard.press('Escape')
     if(await dialog.isVisible()) await page.getByText(/כל המפגשים שחברי/).click()
@@ -129,12 +130,29 @@ try {
   }
   stage='consistency'
   if(JSON.stringify(rows)!==JSON.stringify(await table())) throw Error()
-  for(const target of targets) {
-    const batch=events.filter(e=>e.date.startsWith(target))
-    console.log('CHECK verified '+target.replace('-',' ')+' '+batch.length+' '+batch.reduce((n,e)=>n+e.count,0))
-  }
-  if(last.slice(0,7)<=targets[0] || !events.length) throw Error()
-  console.log('CHECK complete')
+  stage='month coverage'
+  // The feed lists future rows in date order. Seeing the next period establishes
+  // coverage even when Biz limits the number of visible future rows.
+  if(last.slice(0,7)<=target) throw Error()
+  stage='display names'
+  const publishedFirstNames = new Set('לימור מזל עינת אדוה אייל גבריאלה דניאל חני אריאל ישראלה גלי חגית צביקה קרן'.split(' '))
+  const registered = new Set(events.flatMap(e=>e.ids))
+  const publicMembers = [...roster].map(([id,name])=>{
+    const parts=name.split(' ')
+    // The existing board supplies a reviewed list of first names.
+    // A conjunction or the confirmed shared account gets a neutral label.
+    const shared=id==='2857f06d-75c7-47b7-b695-2bea464eb088' ||
+      (parts.length>=3 && /^ו[\p{L}]/u.test(parts[1]) && publishedFirstNames.has(parts[1].slice(1))) ||
+      /\s(?:ו|&)\s/.test(name)
+    const firstName=parts[0]
+    if (registered.has(id) && !shared && (!publishedFirstNames.has(firstName) || parts.length<2)) throw Error()
+    return {id,shared,firstName,publicAllowed:true}
+  })
+  stage='render'
+  const input=readFileSync(process.argv[2] || 'index.html','utf8')
+  const output=render(input,{month:target,members:publicMembers,events,total:events.length,complete:true,rosterComplete:true,confirmedEmpty:events.length===0},{today,target})
+  writeFileSync(process.argv[3] || 'candidate.html',output,{mode:0o600})
+  console.log('CHECK complete '+target+' '+events.length+' '+events.reduce((n,e)=>n+e.count,0))
 } catch {
   console.log('Connection check stopped at: '+stage)
   process.exitCode=1
