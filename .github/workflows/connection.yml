@@ -1,0 +1,22 @@
+name: Read-only connection check
+on:
+  push:
+    branches: [automation/monthly-validation]
+    paths: ['.github/workflows/connection.yml']
+permissions:
+  contents: read
+jobs:
+  connection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 993f67b034f747663f0263153f936b62ed03b88a
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.56.1
+      - name: Check access
+        env:
+          BIZ_EMAIL: ${{ secrets.BIZ_EMAIL }}
+          BIZ_PASSWORD: ${{ secrets.BIZ_PASSWORD }}
+        run: node automation/connection.mjs 2>/dev/null
