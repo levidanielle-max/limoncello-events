@@ -8,15 +8,16 @@ permissions:
 jobs:
   connection:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 3e75fdf0ef630a3ea61b4119122f4253102c7562
+          ref: d81bef37a32d6f32f5fff6444d3f8f44c4486e46
           persist-credentials: false
       - run: npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.56.1
       - name: Check access
         env:
+          BOARD_PERIOD: current
           BIZ_EMAIL: ${{ secrets.BIZ_EMAIL }}
           BIZ_PASSWORD: ${{ secrets.BIZ_PASSWORD }}
         run: node automation/connection.mjs 2>/dev/null
