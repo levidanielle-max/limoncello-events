@@ -87,7 +87,7 @@ try {
   if(rows.length!==await panel.locator('tbody tr:visible').count()) throw Error()
   const now=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jerusalem'}).format(new Date())
   const [year,m]=now.split('-').map(Number)
-  const targets=[now.slice(0,7),new Date(Date.UTC(year,m,1)).toISOString().slice(0,7)]
+  const targets=[new Date(Date.UTC(year,m,1)).toISOString().slice(0,7)]
   const seen=new Set()
   const events=[]
   let last=''
@@ -133,7 +133,8 @@ try {
     const batch=events.filter(e=>e.date.startsWith(target))
     console.log('CHECK verified '+target.replace('-',' ')+' '+batch.length+' '+batch.reduce((n,e)=>n+e.count,0))
   }
-  if(last.slice(0,7)<=targets[1]) throw Error()
+  if(last.slice(0,7)<=targets[0] || !events.length) throw Error()
+  console.log('CHECK complete')
 } catch {
   console.log('Connection check stopped at: '+stage)
   process.exitCode=1
