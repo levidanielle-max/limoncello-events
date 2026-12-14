@@ -135,13 +135,13 @@ try {
   // coverage even when Biz limits the number of visible future rows.
   if(last.slice(0,7)<=target) throw Error()
   stage='display names'
-  const publishedFirstNames = new Set('לימור מזל עינת אדוה אייל גבריאלה דניאל חני אריאל ישראלה גלי חגית צביקה קרן'.split(' '))
+  const publishedFirstNames = new Set('לימור מזל עינת אדוה אייל גבריאלה דניאל חני אריאל ישראלה מורן גלי חגית צביקה קרן'.split(' '))
   const registered = new Set(events.flatMap(e=>e.ids))
   const publicMembers = [...roster].map(([id,name])=>{
     const parts=name.split(' ')
     // The existing board supplies a reviewed list of first names.
     // A conjunction or the confirmed shared account gets a neutral label.
-    const shared=id==='2857f06d-75c7-47b7-b695-2bea464eb088' ||
+    const shared=/^לימור\s+ואליעזר\s/u.test(name) ||
       (parts.length>=3 && /^ו[\p{L}]/u.test(parts[1]) && publishedFirstNames.has(parts[1].slice(1))) ||
       /\s(?:ו|&)\s/.test(name)
     const firstName=parts[0]
