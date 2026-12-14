@@ -1,0 +1,42 @@
+name: Monthly group attendance check
+on:
+  schedule:
+    - cron: '37 7 25-27 * *'
+  workflow_dispatch:
+concurrency:
+  group: monthly-attendance
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  calendar:
+    runs-on: ubuntu-latest
+    outputs:
+      due: ${{ steps.date.outputs.due }}
+    steps:
+      - id: date
+        shell: bash
+        run: |
+          export TZ=Asia/Jerusalem
+          day=25
+          case $(date -d "$(date +%Y-%m)-25" +%u) in
+            5) day=27 ;;
+            6) day=26 ;;
+          esac
+          if [[ $(date +%d) == "$day" ]]; then echo due=yes >> "$GITHUB_OUTPUT"; fi
+  connection:
+    needs: calendar
+    if: github.ref == 'refs/heads/main' && (needs.calendar.outputs.due == 'yes' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 7677f537195946c268b8a3a82c3b7d6782acb4a5
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.56.1
+      - name: Check access
+        env:
+          BIZ_EMAIL: ${{ secrets.BIZ_EMAIL }}
+          BIZ_PASSWORD: ${{ secrets.BIZ_PASSWORD }}
+        run: node automation/connection.mjs 2>/dev/null
