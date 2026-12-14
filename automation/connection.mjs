@@ -58,9 +58,9 @@ try {
   await tab.filter({visible:true}).first().click()
   console.log('Group tab accessible')
   stage = 'table'
-  const panel=page.getByRole('tabpanel',{name:/לאן הולכים/})
-  const buttons=panel.getByRole('button',{name:/מי מהקבוצה רשומ\/ה\s*\(\d+\)/})
+  const buttons=page.getByRole('button',{name:/מי מהקבוצה רשומ\/ה\s*\(\d+\)/})
   await buttons.first().waitFor()
+  const panel=page.locator('table:visible').filter({has:buttons.first()})
   const profiles = root => root.locator('a[href*="/Members/"]').evaluateAll(links=>links.flatMap(a=>{
     const match=/^\/Members\/([a-f0-9-]{36})\/?$/i.exec(a.pathname)
     return match && a.origin===location.origin && a.innerText.trim() && a.offsetWidth ?
@@ -72,7 +72,7 @@ try {
   const countLink=members.getByRole('link',{name:/חברים\/ות\s*\(\d+\)/}).first()
   await countLink.waitFor()
   const expected=Number((await countLink.innerText()).match(/\((\d+)\)/)[1])
-  await members.locator('a[href^="/Members/"]:visible').first().waitFor()
+  await members.locator('a[href*="/Members/"]:visible').filter({hasText:/\S/}).nth(expected-1).waitFor()
   const roster=new Map(await profiles(members))
   if (!expected || roster.size!==expected) throw Error()
   console.log('CHECK roster '+roster.size)
@@ -121,7 +121,7 @@ try {
     events.push({date,start,end,groupId,group,city,online:city==='אונליין',url:row.url,count:row.count,ids:[...people.keys()],popupRead:true})
     stage='close'
     await page.keyboard.press('Escape')
-    if(await dialog.isVisible()) await panel.getByText(/כל המפגשים שחברי/).click()
+    if(await dialog.isVisible()) await page.getByText(/כל המפגשים שחברי/).click()
     await dialog.waitFor({state:'hidden',timeout:3000})
   }
   stage='consistency'
