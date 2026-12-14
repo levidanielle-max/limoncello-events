@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: d81bef37a32d6f32f5fff6444d3f8f44c4486e46
+          ref: e530d5490ccd3fcc651ac4d74cc343198e1a6806
           persist-credentials: false
       - run: npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.56.1
       - name: Check access
