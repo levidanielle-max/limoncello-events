@@ -8,7 +8,8 @@ try {
   if (!email || !password) throw Error()
   stage = 'browser'
   browser = await chromium.launch({channel:'chrome'})
-  const page = await browser.newPage({locale:'he-IL',timeZoneId:'Asia/Jerusalem',serviceWorkers:'block'})
+  const context = await browser.newContext({locale:'he-IL',timeZoneId:'Asia/Jerusalem',serviceWorkers:'block'})
+  const page = await context.newPage()
   page.setDefaultTimeout(15000)
   const visit = async path => {
     const response = await page.goto(origin+path,{waitUntil:'domcontentloaded'})
@@ -66,7 +67,8 @@ try {
     return match && a.origin===location.origin && a.innerText.trim() && a.offsetWidth ?
       [[match[1].toLowerCase(),a.innerText.trim().replace(/\s+/g,' ')]]:[]
   }))
-  const members=await page.context().newPage()
+  stage='member page'
+  const members=await context.newPage()
   stage='roster'
   await members.goto(origin+'/Groups/79/Members/',{waitUntil:'domcontentloaded'})
   const countLink=members.getByRole('link',{name:/חברים\/ות\s*\(\d+\)/}).first()
